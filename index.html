@@ -115,7 +115,7 @@
             <button id="app-state-update-btn" class="btn btn-purple hidden" style="max-width: 250px; font-size: 16px;">Download Update</button>
         </div>
         
-        <!-- AUTH SCREEN (MEGA FEATURE 2: Phone OTP) -->
+        <!-- AUTH SCREEN (MEGA FEATURE 2: Phone OTP & Password) -->
         <div id="screen-auth" class="screen" style="display: flex; flex-direction: column; justify-content: center; padding: 32px; background: #FFF;">
             <div class="animate-enter" style="text-align: center; margin-bottom: 40px;">
                 <h1 style="font-size: 32px; color: var(--color-navy); font-weight: 800; margin-bottom: 8px;">TruthBattle</h1>
@@ -128,13 +128,21 @@
                         <label>Mobile Number</label>
                         <input type="tel" id="login-phone" class="input-field" placeholder="10-digit Mobile Number" pattern="[0-9]{10}" maxlength="10" required>
                     </div>
+
+                    <div class="input-group" id="login-pass-group">
+                        <label>Password</label>
+                        <input type="password" id="login-password" class="input-field" placeholder="Enter password" required>
+                    </div>
                     
                     <div class="input-group hidden animate-enter" id="login-otp-group">
                         <label>OTP Verification</label>
                         <input type="text" id="login-otp" class="input-field" placeholder="Enter 6-digit OTP" pattern="[0-9]{6}" maxlength="6">
                     </div>
 
-                    <button type="submit" id="btn-login" class="btn btn-purple" style="margin-top: 16px;" onclick="vibrate(10)">Send OTP</button>
+                    <button type="submit" id="btn-login" class="btn btn-purple" style="margin-top: 16px;" onclick="vibrate(10)">LOGIN WITH PASSWORD</button>
+                    
+                    <p id="link-login-otp" style="text-align: center; margin-top: 16px; font-size: 13px; color: var(--color-purple); font-weight: 700; cursor: pointer; transition: opacity 0.2s;">Forgot Password / Login with OTP</p>
+
                     <p style="text-align: center; margin-top: 24px; font-size: 14px; color: var(--text-gray); font-weight: 600;">New here? <span id="link-to-register" style="color: var(--color-purple); cursor: pointer; font-weight: 700;">Create Account</span></p>
                 </form>
 
@@ -147,13 +155,17 @@
                         <label>Mobile Number</label>
                         <input type="tel" id="reg-phone" class="input-field" placeholder="10-digit Mobile Number" pattern="[0-9]{10}" maxlength="10" required>
                     </div>
+                    <div class="input-group" id="reg-pass-group">
+                        <label>Set Password</label>
+                        <input type="password" id="reg-password" class="input-field" placeholder="Create 6+ chars password" required minlength="6">
+                    </div>
 
                     <div class="input-group hidden animate-enter" id="reg-otp-group">
                         <label>OTP Verification</label>
                         <input type="text" id="reg-otp" class="input-field" placeholder="Enter 6-digit OTP" pattern="[0-9]{6}" maxlength="6">
                     </div>
 
-                    <button type="submit" id="btn-register" class="btn btn-purple" style="margin-top: 16px;" onclick="vibrate(10)">Send OTP</button>
+                    <button type="submit" id="btn-register" class="btn btn-purple" style="margin-top: 16px;" onclick="vibrate(10)">SEND OTP</button>
                     <p style="text-align: center; margin-top: 24px; font-size: 14px; color: var(--text-gray); font-weight: 600;">Already registered? <span id="link-to-login" style="color: var(--color-purple); cursor: pointer; font-weight: 700;">Sign In</span></p>
                 </form>
             </div>
@@ -506,7 +518,7 @@
     <script type="module">
         window.$ = id => document.getElementById(id); const $ = window.$;
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getAuth, onAuthStateChanged, RecaptchaVerifier, signInWithPhoneNumber, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getAuth, onAuthStateChanged, RecaptchaVerifier, signInWithPhoneNumber, signOut, setPersistence, browserLocalPersistence, EmailAuthProvider, linkWithCredential, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
         import { getDatabase, ref, onValue, set, get, update, push, remove, query, orderByChild, limitToLast, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
         const firebaseConfig = { apiKey: "AIzaSyBElxrl7movpnFOxaUjWqrqBGhWVkaS3jw", authDomain: "riser-tournament.firebaseapp.com", databaseURL: "https://riser-tournament-default-rtdb.firebaseio.com", projectId: "riser-tournament", storageBucket: "riser-tournament.firebasestorage.app", messagingSenderId: "742332204527", appId: "1:742332204527:web:f0f0f939c5a78776fa621a" };
@@ -709,9 +721,10 @@
         let txListener = null;
         function watchTransactions(uid) { if(txListener) txListener(); txListener = onValue(ref(db, `walletHistory/${uid}`), snap => { window.appData.walletHistory = snap.val() || {}; renderWallet(); }); }
 
-        // MEGA FEATURE 2: Phone OTP Authentication
+        // MEGA FEATURE 2: Dual Mode Authentication (Phone+Password or Phone+OTP)
         let recaptchaVerifier = null;
         let confirmationResult = null;
+        let loginMode = 'password'; 
         
         auth.useDeviceLanguage();
 
@@ -784,88 +797,128 @@
             } 
         }, 5000);
 
+        // Switch Login to OTP Mode
+        $('link-login-otp').onclick = () => {
+            vibrate(10);
+            loginMode = 'otp';
+            $('login-pass-group').classList.add('hidden');
+            $('login-password').removeAttribute('required');
+            $('link-login-otp').classList.add('hidden');
+            $('btn-login').innerText = 'SEND OTP';
+            if(recaptchaVerifier) recaptchaVerifier.render().then(w => recaptchaVerifier.reset(w));
+        };
+
+        // Form View Switchers
         $('link-to-register').onclick = () => { 
             vibrate(10); 
             $('form-login').classList.add('hidden'); 
             $('form-register').classList.remove('hidden'); 
             // Reset state
-            $('login-otp-group').classList.add('hidden');
-            $('login-phone').disabled = false;
-            $('login-phone').value = '';
-            $('login-otp').value = '';
-            $('btn-login').innerText = 'SEND OTP';
-            if(recaptchaVerifier) recaptchaVerifier.render().then(w => recaptchaVerifier.reset(w));
-        };
-        $('link-to-login').onclick = () => { 
-            vibrate(10); 
-            $('form-register').classList.add('hidden'); 
-            $('form-login').classList.remove('hidden'); 
-            // Reset state
             $('reg-otp-group').classList.add('hidden');
+            $('reg-pass-group').classList.remove('hidden');
             $('reg-phone').disabled = false;
             $('reg-username').disabled = false;
+            $('reg-password').disabled = false;
             $('reg-phone').value = '';
             $('reg-username').value = '';
+            $('reg-password').value = '';
             $('reg-otp').value = '';
             $('btn-register').innerText = 'SEND OTP';
             if(recaptchaVerifier) recaptchaVerifier.render().then(w => recaptchaVerifier.reset(w));
         };
+
+        $('link-to-login').onclick = () => { 
+            vibrate(10); 
+            $('form-register').classList.add('hidden'); 
+            $('form-login').classList.remove('hidden'); 
+            // Reset to password mode default
+            loginMode = 'password';
+            $('login-pass-group').classList.remove('hidden');
+            $('login-password').setAttribute('required', 'true');
+            $('login-otp-group').classList.add('hidden');
+            $('link-login-otp').classList.remove('hidden');
+            $('login-phone').disabled = false;
+            $('login-phone').value = '';
+            $('login-password').value = '';
+            $('login-otp').value = '';
+            $('btn-login').innerText = 'LOGIN WITH PASSWORD';
+            if(recaptchaVerifier) recaptchaVerifier.render().then(w => recaptchaVerifier.reset(w));
+        };
         
-        // LOGIN OTP Logic
+        // LOGIN DUAL Logic
         $('form-login').onsubmit = async e => { 
             e.preventDefault(); 
             initRecaptcha();
 
-            if ($('login-otp-group').classList.contains('hidden')) {
-                const phone = $('login-phone').value.trim();
-                if(phone.length !== 10) return showToast('Enter valid 10-digit mobile number', 'error');
+            const phone = $('login-phone').value.trim();
+            if(phone.length !== 10) return showToast('Enter valid 10-digit mobile number', 'error');
+            const email = phone + "@truthbattle.com";
+
+            if (loginMode === 'password') {
+                const password = $('login-password').value;
+                if(!password) return showToast('Enter password', 'error');
                 
-                setLoadingBtn('btn-login', true, 'SEND OTP'); 
-                try { 
-                    confirmationResult = await signInWithPhoneNumber(auth, '+91' + phone, recaptchaVerifier);
-                    showToast('OTP sent successfully!', 'success');
-                    $('login-otp-group').classList.remove('hidden');
-                    $('login-phone').disabled = true;
-                    $('btn-login').innerText = 'VERIFY & LOGIN';
-                } catch(err) { 
-                    showToast(err.message || 'Failed to send OTP', 'error'); 
-                    if(recaptchaVerifier) recaptchaVerifier.render().then(w => recaptchaVerifier.reset(w));
-                } finally {
-                    if($('login-otp-group').classList.contains('hidden')) setLoadingBtn('btn-login', false, 'SEND OTP');
-                    else setLoadingBtn('btn-login', false, 'VERIFY & LOGIN');
+                setLoadingBtn('btn-login', true, 'LOGIN WITH PASSWORD'); 
+                try {
+                    await signInWithEmailAndPassword(auth, email, password);
+                    // onAuthStateChanged handles routing
+                } catch(err) {
+                    showToast('Invalid credentials or user not found', 'error');
+                    setLoadingBtn('btn-login', false, 'LOGIN WITH PASSWORD');
                 }
             } else {
-                const otp = $('login-otp').value.trim();
-                if(otp.length !== 6) return showToast('Enter 6-digit OTP', 'error');
-                
-                setLoadingBtn('btn-login', true, 'VERIFY & LOGIN'); 
-                try {
-                    await confirmationResult.confirm(otp);
-                    // onAuthStateChanged handles routing automatically
-                } catch(err) {
-                    showToast('Invalid OTP', 'error');
-                    setLoadingBtn('btn-login', false, 'VERIFY & LOGIN');
+                // OTP Fallback
+                if ($('login-otp-group').classList.contains('hidden')) {
+                    setLoadingBtn('btn-login', true, 'SEND OTP'); 
+                    try { 
+                        confirmationResult = await signInWithPhoneNumber(auth, '+91' + phone, recaptchaVerifier);
+                        showToast('OTP sent successfully!', 'success');
+                        $('login-otp-group').classList.remove('hidden');
+                        $('login-phone').disabled = true;
+                        $('btn-login').innerText = 'VERIFY & LOGIN';
+                    } catch(err) { 
+                        showToast(err.message || 'Failed to send OTP', 'error'); 
+                        if(recaptchaVerifier) recaptchaVerifier.render().then(w => recaptchaVerifier.reset(w));
+                    } finally {
+                        if($('login-otp-group').classList.contains('hidden')) setLoadingBtn('btn-login', false, 'SEND OTP');
+                        else setLoadingBtn('btn-login', false, 'VERIFY & LOGIN');
+                    }
+                } else {
+                    const otp = $('login-otp').value.trim();
+                    if(otp.length !== 6) return showToast('Enter 6-digit OTP', 'error');
+                    
+                    setLoadingBtn('btn-login', true, 'VERIFY & LOGIN'); 
+                    try {
+                        await confirmationResult.confirm(otp);
+                        // onAuthStateChanged handles routing automatically
+                    } catch(err) {
+                        showToast('Invalid OTP', 'error');
+                        setLoadingBtn('btn-login', false, 'VERIFY & LOGIN');
+                    }
                 }
             }
         };
         
-        // REGISTER OTP Logic
+        // REGISTER OTP + Background Linking Logic
         $('form-register').onsubmit = async e => { 
             e.preventDefault(); 
             initRecaptcha();
 
+            const phone = $('reg-phone').value.trim();
+            const username = $('reg-username').value.trim();
+            const password = $('reg-password').value;
+            
+            if(phone.length !== 10) return showToast('Enter valid 10-digit mobile number', 'error');
+            if(!username) return showToast('Enter In-game name', 'error');
+            if(!password || password.length < 6) return showToast('Password must be at least 6 characters', 'error');
+
             if ($('reg-otp-group').classList.contains('hidden')) {
-                const phone = $('reg-phone').value.trim();
-                const username = $('reg-username').value.trim();
-                
-                if(phone.length !== 10) return showToast('Enter valid 10-digit mobile number', 'error');
-                if(!username) return showToast('Enter In-game name', 'error');
-                
                 setLoadingBtn('btn-register', true, 'SEND OTP'); 
                 try { 
                     confirmationResult = await signInWithPhoneNumber(auth, '+91' + phone, recaptchaVerifier);
                     showToast('OTP sent successfully!', 'success');
                     $('reg-otp-group').classList.remove('hidden');
+                    $('reg-pass-group').classList.add('hidden'); // Clean up UI during OTP typing
                     $('reg-phone').disabled = true;
                     $('reg-username').disabled = true;
                     $('btn-register').innerText = 'VERIFY & REGISTER';
@@ -885,9 +938,18 @@
                     window.isRegistering = true;
                     const cred = await confirmationResult.confirm(otp);
                     
+                    // Background Email Credential Linking
+                    try {
+                        const emailCred = EmailAuthProvider.credential(phone + "@truthbattle.com", password);
+                        await linkWithCredential(cred.user, emailCred);
+                    } catch(linkErr) {
+                        console.error('Email Link Warning:', linkErr);
+                        // Continues anyway if user already linked it or some non-critical error happens
+                    }
+
                     await set(ref(db, `users/${cred.user.uid}`), { 
-                        username: $('reg-username').value.trim(), 
-                        phone: $('reg-phone').value.trim(), 
+                        username: username, 
+                        phone: phone, 
                         balance: 0, 
                         kills: 0, 
                         winnings: 0, 
@@ -901,7 +963,7 @@
                     // onAuthStateChanged handles routing
                 } catch(err) { 
                     window.isRegistering = false;
-                    showToast('Invalid OTP or Verification Failed', 'error'); 
+                    showToast(err.message || 'Invalid OTP or Verification Failed', 'error'); 
                     setLoadingBtn('btn-register', false, 'VERIFY & REGISTER'); 
                 }
             }
